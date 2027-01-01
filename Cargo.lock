@@ -2352,7 +2352,9 @@ name = "koe-app"
 version = "1.2.0"
 dependencies = [
  "anyhow",
+ "core-graphics 0.24.0",
  "cosmic-text",
+ "foreign-types",
  "koe-core",
  "koe-platform",
  "ksni",

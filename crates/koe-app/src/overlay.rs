@@ -145,7 +145,7 @@ pub struct Pill {
     scale: f32,
     width: f32,
     height: f32,
-    #[cfg(not(windows))]
+    #[cfg(all(not(windows), not(target_os = "macos")))]
     surface: softbuffer::Surface<Arc<Window>, Arc<Window>>,
 }
 impl Pill {
@@ -175,6 +175,7 @@ impl Pill {
         #[cfg(target_os = "macos")]
         unsafe {
             use objc::{
+                class,
                 msg_send,
                 runtime::{Object, NO, YES},
                 sel, sel_impl,
@@ -183,13 +184,20 @@ impl Pill {
             if let RawWindowHandle::AppKit(h) = window.window_handle()?.as_raw() {
                 let view = h.ns_view.as_ptr() as *mut Object;
                 let ns: *mut Object = msg_send![view, window];
+                let clear: *mut Object = msg_send![class!(NSColor), clearColor];
                 let _: () = msg_send![ns,setIgnoresMouseEvents:YES];
-                let _: () = msg_send![ns,setLevel:3isize];
+                let _: () = msg_send![ns,setLevel:25isize];
                 let _: () = msg_send![ns,setOpaque:NO];
+                let _: () = msg_send![ns,setBackgroundColor:clear];
                 let _: () = msg_send![ns,setHidesOnDeactivate:NO];
+                let _: () = msg_send![view,setWantsLayer:YES];
+                let layer: *mut Object = msg_send![view, layer];
+                let cg: *mut Object = msg_send![clear, CGColor];
+                let _: () = msg_send![layer, setOpaque:NO];
+                let _: () = msg_send![layer, setBackgroundColor:cg];
             }
         }
-        #[cfg(not(windows))]
+        #[cfg(all(not(windows), not(target_os = "macos")))]
         let surface = {
             let context =
                 softbuffer::Context::new(window.clone()).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -207,7 +215,7 @@ impl Pill {
             scale: 1.,
             width: 260.,
             height: 42.,
-            #[cfg(not(windows))]
+            #[cfg(all(not(windows), not(target_os = "macos")))]
             surface,
         })
     }
@@ -743,14 +751,27 @@ impl Pill {
             }
         });
         let x = (r.left + r.right - p.width() as i32) / 2;
-        let y = if position == Position::BottomCenter {
-            r.bottom - p.height() as i32 - (34. * self.scale) as i32
+        let (top_inset, bottom_inset) = screen_insets();
+        let bottom_gap = if cfg!(target_os = "macos") {
+            ((34. + bottom_inset) * self.scale).round() as i32
         } else {
-            r.top + (36. * self.scale) as i32
+            (34. * self.scale) as i32
+        };
+        let top_gap = if cfg!(target_os = "macos") {
+            ((36. + top_inset) * self.scale).round() as i32
+        } else {
+            (36. * self.scale) as i32
+        };
+        let y = if position == Position::BottomCenter {
+            r.bottom - p.height() as i32 - bottom_gap
+        } else {
+            r.top + top_gap
         };
         #[cfg(windows)]
         layer(&self.window, p, x, y, self.interactive)?;
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
+        self.show_macos(p, x, y)?;
+        #[cfg(all(not(windows), not(target_os = "macos")))]
         {
             self.window
                 .set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
@@ -773,6 +794,82 @@ impl Pill {
         }
         Ok(())
     }
+    #[cfg(target_os = "macos")]
+    fn show_macos(&mut self, p: &Pixmap, x: i32, y: i32) -> Result<()> {
+        use core_graphics::{
+            color_space::CGColorSpace, data_provider::CGDataProvider, image::CGImage,
+        };
+        use foreign_types::ForeignType;
+        use objc::{
+            class, msg_send,
+            runtime::{Object, YES},
+            sel, sel_impl,
+        };
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        self.window
+            .set_outer_position(winit::dpi::PhysicalPosition::new(x, y));
+        let size = PhysicalSize::new(p.width(), p.height());
+        if self.window.inner_size() != size {
+            let _ = self.window.request_inner_size(size);
+        }
+        self.window.set_visible(true);
+        let data = Arc::new(p.data().to_vec());
+        let provider = CGDataProvider::from_buffer(data);
+        let color_space = CGColorSpace::create_device_rgb();
+        let image = CGImage::new(
+            p.width() as usize,
+            p.height() as usize,
+            8,
+            32,
+            p.width() as usize * 4,
+            &color_space,
+            core_graphics::image::CGImageAlphaInfo::CGImageAlphaPremultipliedLast as u32,
+            &provider,
+            false,
+            0,
+        );
+        let RawWindowHandle::AppKit(h) = self.window.window_handle()?.as_raw() else {
+            anyhow::bail!("AppKit")
+        };
+        let view = h.ns_view.as_ptr() as *mut Object;
+        let layer: *mut Object = unsafe { msg_send![view, layer] };
+        anyhow::ensure!(!layer.is_null(), "CALayer");
+        unsafe {
+            let _: () = msg_send![class!(CATransaction), begin];
+            let _: () = msg_send![class!(CATransaction), setDisableActions:YES];
+            let _: () = msg_send![layer, setContentsScale:self.scale as f64];
+            let _: () = msg_send![layer, setContents:image.as_ptr()];
+            let _: () = msg_send![class!(CATransaction), commit];
+        }
+        Ok(())
+    }
+}
+#[cfg(target_os = "macos")]
+fn screen_insets() -> (f32, f32) {
+    use core_graphics::geometry::CGRect;
+    use objc::{class, msg_send, runtime::Object, sel, sel_impl};
+    unsafe {
+        // Match winit's primary_monitor() (CGDisplay::main / menu-bar screen).
+        let screens: *mut Object = msg_send![class!(NSScreen), screens];
+        if screens.is_null() {
+            return (0., 0.)
+        }
+        let screen: *mut Object = msg_send![screens, firstObject];
+        if screen.is_null() {
+            return (0., 0.)
+        }
+        let frame: CGRect = msg_send![screen, frame];
+        let visible: CGRect = msg_send![screen, visibleFrame];
+        let bottom = (visible.origin.y - frame.origin.y).max(0.) as f32;
+        let top = ((frame.origin.y + frame.size.height)
+            - (visible.origin.y + visible.size.height))
+            .max(0.) as f32;
+        (top, bottom)
+    }
+}
+#[cfg(not(target_os = "macos"))]
+fn screen_insets() -> (f32, f32) {
+    (0., 0.)
 }
 #[cfg(windows)]
 fn layer(window: &Window, p: &Pixmap, x: i32, y: i32, interactive: bool) -> Result<()> {
