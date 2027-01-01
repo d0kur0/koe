@@ -23,8 +23,6 @@ tiny-skia="0.11"
 cosmic-text="0.14"
 nsh-core={version="=0.12.0",default-features=false}
 nsh-base={version="=0.12.0",default-features=false}
-[target.'cfg(not(windows))'.dependencies]
-softbuffer="0.4"
 [target.'cfg(not(target_os="linux"))'.dependencies]
 tray-icon="0.21"
 [target.'cfg(windows)'.dependencies]
@@ -33,6 +31,7 @@ windows-sys={workspace=true,features=["Win32_System_Ole","Win32_Storage_Xps","Wi
 [target.'cfg(windows)'.build-dependencies]
 winresource="0.1.34"
 [target.'cfg(target_os="linux")'.dependencies]
+softbuffer="0.4"
 nsh-platform-linux={version="=0.12.0",default-features=false}
 ksni={version="0.3",features=["blocking"]}
 [target.'cfg(target_os="macos")'.dependencies]

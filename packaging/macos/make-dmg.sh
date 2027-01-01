@@ -41,5 +41,37 @@ codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
 ln -s /Applications "$work/stage/Applications"
 image="release/Koe-$version-macos-$arch.dmg"
-hdiutil create -volname Koe -srcfolder "$work/stage" -format UDZO "$image"
-hdiutil verify "$image"
+
+create_and_verify_image() {
+  local attempt verify_attempt delay
+
+  for attempt in 1 2 3 4 5; do
+    if [[ -e $image ]]; then rm -f "$image"; fi
+    echo "hdiutil create: attempt $attempt/5 for $image"
+    if hdiutil create -volname Koe -srcfolder "$work/stage" -format UDZO "$image"; then
+      sync
+      sleep 2
+      for verify_attempt in 1 2; do
+        echo "hdiutil verify: attempt $verify_attempt/2 (create attempt $attempt/5) for $image"
+        if hdiutil verify "$image"; then
+          return 0
+        fi
+        if [[ $verify_attempt == 1 ]]; then sleep 2; fi
+      done
+      echo "hdiutil verify failed after 2 attempts; recreating image on next attempt" >&2
+    else
+      echo "hdiutil create failed on attempt $attempt/5" >&2
+    fi
+
+    if [[ $attempt -lt 5 ]]; then
+      delay=$((attempt * 5))
+      echo "Retrying DMG creation in ${delay}s" >&2
+      sleep "$delay"
+    fi
+  done
+
+  echo "Failed to create and verify $image after 5 attempts" >&2
+  return 1
+}
+
+create_and_verify_image
