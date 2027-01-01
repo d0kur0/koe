@@ -2349,7 +2349,7 @@ dependencies = [
 
 [[package]]
 name = "koe-app"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "core-graphics 0.24.0",
@@ -2380,7 +2380,7 @@ dependencies = [
 
 [[package]]
 name = "koe-core"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2404,7 +2404,7 @@ dependencies = [
 
 [[package]]
 name = "koe-platform"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "arboard",

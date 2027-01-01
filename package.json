@@ -10,7 +10,7 @@
     "conventional-changelog-conventionalcommits": "^9.1.0",
     "semantic-release": "^25.0.0"
   },
-  "version": "1.2.0",
+  "version": "1.2.1",
   "scripts": {
     "release": "semantic-release",
     "release:plan": "node scripts/release-plan.mjs",
